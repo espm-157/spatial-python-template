@@ -1,5 +1,10 @@
 name: Publish site
 
+# Publishes the web/ folder to GitHub Pages on every push to main.
+# This is GitHub's standard two-job recipe: one job uploads web/ as an
+# artifact, a second job deploys it. Everything in web/ is served as-is
+# (HTML pages, exported maps, images, GeoJSON), with no build step and no Jekyll.
+
 on:
   push:
     branches: [main]
@@ -7,30 +12,41 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-# Let an in-flight deploy finish; queue the next one instead of cancelling.
+# One deploy at a time. Every push waits its turn: none is cancelled, so
+# students never see a cancelled run when they push several times quickly.
 concurrency:
   group: pages
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  deploy:
-    name: deploy web/ to GitHub Pages
+  build:
+    name: upload web/
     runs-on: ubuntu-latest
+    outputs:
+      artifact: github-pages-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+      # The artifact name carries the attempt number so that "Re-run all jobs"
+      # does not leave two artifacts with the same name in one run.
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+          name: github-pages-${{ github.run_attempt }}
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v7
-
-      # Everything in web/ is served as-is: leafmap HTML exports, COGs,
-      # GeoJSON. No build step, and no Jekyll, so filenames starting with
-      # an underscore survive.
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: web
-
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
